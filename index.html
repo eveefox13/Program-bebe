@@ -119,13 +119,13 @@ const TOTAL_SLEEP = 135; // 2h15min în minute
 const rules = {
     wake: null,
     b1:   { base: "wake", offset: 30 },
-    s1c:  { base: "wake", offset: 210 },  // somn 1 culcare: 3h după trezire
+    s1c:  { base: "wake", offset: 215 },  // somn 1 culcare: 3h după trezire
     s1w:  { base: "s1c",  offset: 60 },   // somn 1 trezire: 1h15 implicit
     meal: { base: "b1",   offset: 105 },
     lunch:{ base: "meal", offset: 225 },
-    s2c:  { base: "s1w",  offset: 225 },  // somn 2 culcare: 3h20 după trezire somn 1
+    s2c:  { base: "s1w",  offset: 230 },  // somn 2 culcare: 3h20 după trezire somn 1
     // s2w: custom — depinde de durata somn 1
-    night:{ base: "s2w",  offset: 225 },  // somn noapte: 3h45 după trezire somn 2
+    night:{ base: "s2w",  offset: 240 },  // somn noapte: 3h45 după trezire somn 2
     b3:   { base: "night",offset: -45 }
     // b2: custom — max(night - 180, s2w)
 };
