@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#ff5c8a">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Program Bebe v1.2</title>
+<title>Program Bebe v1.3</title>
 <style>
 body{
     margin:0;
@@ -80,6 +80,7 @@ button{
 .event.sleep{ border-left:5px solid #6ec6ff; background:#eef7ff; }
 .event.feed{ border-left:5px solid #ff7aa8; background:#fff0f6; }
 .event.meal{ border-left:5px solid #8be28b; background:#f0fff3; }
+.event.room{ border-left:5px solid #ffc857; background:#fff9e8; }
 .event input{
     border:none;
     background:white;
@@ -92,7 +93,7 @@ button{
 
 <div class="header">
     <h1>👶 Program Bebe</h1>
-    <p>v1.2 — notificări automate</p>
+    <p>v1.3 — notificări automate</p>
 </div>
 
 <div class="container">
@@ -114,20 +115,19 @@ let overrides = {};
 let events = [];
 let timers = [];
 
-const TOTAL_SLEEP = 135; // 2h15min în minute
-
+// Toate orele sunt calculate relativ la o oră de bază (în minute)
 const rules = {
-    wake: null,
-    b1:   { base: "wake", offset: 30 },
-    s1c:  { base: "wake", offset: 215 },  // somn 1 culcare: 3h după trezire
-    s1w:  { base: "s1c",  offset: 60 },   // somn 1 trezire: 1h15 implicit
-    meal: { base: "b1",   offset: 105 },
-    lunch:{ base: "meal", offset: 225 },
-    s2c:  { base: "s1w",  offset: 230 },  // somn 2 culcare: 3h20 după trezire somn 1
-    // s2w: custom — depinde de durata somn 1
-    night:{ base: "s2w",  offset: 240 },  // somn noapte: 3h45 după trezire somn 2
-    b3:   { base: "night",offset: -45 }
-    // b2: custom — max(night - 180, s2w)
+    wake:  null,
+    b1:    { base: "wake",  offset: 15 },    // Biberon 1: 15 min după trezire
+    meal:  { base: "wake",  offset: 135 },   // Mic dejun: 2h15 după trezire
+    snack: { base: "meal",  offset: 150 },   // Gustare: 2h30 după mic dejun
+    s1c:   { base: "wake",  offset: 330 },   // Somn 1 culcare: 5h30 după trezire
+    s1w:   { base: "s1c",   offset: 120 },   // Somn 1 trezire: 2h după culcare
+    lunch: { base: "s1w",   offset: 20 },    // Prânz: 20 min după somn 1 trezire
+    b2:    { base: "lunch", offset: 180 },   // Cina: 3h după prânz
+    night: { base: "s1w",   offset: 315 },   // Somn noapte: 5h15 după somn 1 trezire
+    room:  { base: "night", offset: -30 },   // Intrare în cameră: 30 min înainte de somn noapte
+    b3:    { base: "room",  offset: -15 }    // Biberon 2: 15 min înainte de intrarea în cameră
 };
 
 function buildChildren(){
@@ -138,18 +138,6 @@ function buildChildren(){
         if(!ch[base]) ch[base] = [];
         ch[base].push(id);
     }
-    // s2w depinde de s2c, s1w, s1c
-    if(!ch["s2c"]) ch["s2c"] = [];
-    if(!ch["s1w"]) ch["s1w"] = [];
-    if(!ch["s1c"]) ch["s1c"] = [];
-    ch["s2c"].push("s2w");
-    ch["s1w"].push("s2w");
-    ch["s1c"].push("s2w");
-    // b2 depinde de night și s2w
-    if(!ch["night"]) ch["night"] = [];
-    if(!ch["s2w"])   ch["s2w"]   = [];
-    ch["night"].push("b2");
-    ch["s2w"].push("b2");
     return ch;
 }
 const children = buildChildren();
@@ -172,8 +160,6 @@ function computeAll(wake){
     let changed = true;
     while(changed){
         changed = false;
-
-        // Reguli simple
         for(let id in rules){
             if(id === "wake") continue;
             const rule = rules[id];
@@ -181,20 +167,6 @@ function computeAll(wake){
             if(baseVal == null) continue;
             const value = overrides[id] ?? (baseVal + rule.offset);
             if(computed[id] !== value){ computed[id] = value; changed = true; }
-        }
-
-        // s2w custom: s2c + (2h30 - durata_s1)
-        if(computed.s2c != null && computed.s1w != null && computed.s1c != null){
-            const s1duration = computed.s1w - computed.s1c;
-            const s2duration = Math.max(0, TOTAL_SLEEP - s1duration);
-            const value = overrides["s2w"] ?? (computed.s2c + s2duration);
-            if(computed.s2w !== value){ computed.s2w = value; changed = true; }
-        }
-
-        // b2 custom: cu 3h înainte de somnul de noapte, dar nu mai devreme de trezirea din somn 2
-        if(computed.night != null && computed.s2w != null){
-            const value = overrides["b2"] ?? Math.max(computed.night - 180, computed.s2w);
-            if(computed.b2 !== value){ computed.b2 = value; changed = true; }
         }
     }
 }
@@ -210,7 +182,7 @@ async function requestNotif(){
 function clearNotifications(){ timers.forEach(t=>clearTimeout(t)); timers=[]; }
 
 function schedule(title, tmin){
-    if(Notification.permission !== "granted") return;
+    if(!("Notification" in window) || Notification.permission !== "granted") return;
     let target = new Date();
     target.setHours(Math.floor(tmin/60), tmin%60, 0, 0);
     let diff = target - new Date();
@@ -230,17 +202,17 @@ function build(){
     const w = min(document.getElementById("wake").value);
     computeAll(w);
     events = [
-        {id:"wake",  name:"☀️ Trezire",          time:computed.wake},
-        {id:"b1",    name:"🍼 Biberon 1",         time:computed.b1},
-        {id:"meal",  name:"🥣 Mic dejun",         time:computed.meal},
-        {id:"s1c",   name:"😴 Somn 1 - Culcare", time:computed.s1c},
-        {id:"s1w",   name:"😴 Somn 1 - Trezire", time:computed.s1w},
-        {id:"lunch", name:"🍽️ Prânz",            time:computed.lunch},
-        {id:"s2c",   name:"😴 Somn 2 - Culcare", time:computed.s2c},
-        {id:"s2w",   name:"😴 Somn 2 - Trezire", time:computed.s2w},
-        {id:"b2",    name:"🍽️ Cina",              time:computed.b2},
-        {id:"b3",    name:"🍼 Biberon 2",         time:computed.b3},
-        {id:"night", name:"🌙 Somn noapte",       time:computed.night},
+        {id:"wake",  name:"☀️ Trezire",              time:computed.wake},
+        {id:"b1",    name:"🍼 Biberon 1",             time:computed.b1},
+        {id:"meal",  name:"🥣 Mic dejun",             time:computed.meal},
+        {id:"snack", name:"🍎 Gustare",               time:computed.snack},
+        {id:"s1c",   name:"😴 Somn 1 - Culcare",     time:computed.s1c},
+        {id:"s1w",   name:"😴 Somn 1 - Trezire",     time:computed.s1w},
+        {id:"lunch", name:"🍽️ Prânz",                time:computed.lunch},
+        {id:"b2",    name:"🍽️ Cina",                  time:computed.b2},
+        {id:"b3",    name:"🍼 Biberon 2",             time:computed.b3},
+        {id:"room",  name:"🚪 Intrare în cameră",     time:computed.room},
+        {id:"night", name:"🌙 Somn noapte",           time:computed.night},
     ];
     render();
     setupNotifications();
@@ -254,7 +226,8 @@ function render(){
         div.className = "event " +
             (e.name.includes("Somn") ? "sleep" :
              e.name.includes("Biberon") ? "feed" :
-             e.name.includes("Prânz") || e.name.includes("Mic") || e.name.includes("Cina") ? "meal" : "");
+             e.name.includes("Intrare") ? "room" :
+             (e.name.includes("Prânz") || e.name.includes("Mic") || e.name.includes("Cina") || e.name.includes("Gustare")) ? "meal" : "");
         div.innerHTML = `
             <span>${e.name}</span>
             <input type="time" value="${time(e.time)}" onchange="edit('${e.id}',this.value)">
